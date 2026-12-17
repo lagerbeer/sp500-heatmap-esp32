@@ -1,0 +1,11 @@
+# Credentials for first-boot defaults - never commit
+secrets.h
+# Build output
+build/
+*.bin
+*.elf
+*.map
+# Downloaded data
+constituents.csv
+# Python
+__pycache__/

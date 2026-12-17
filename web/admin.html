@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heatmap Admin</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#191c24;color:#dfe1e8;font:14px -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:#20232c;border-bottom:1px solid #2e323d}
+header b{font-size:16px}header a{margin-left:auto;color:#9ea3b3;text-decoration:none}
+main{max-width:760px;margin:0 auto;padding:16px;display:grid;gap:16px}
+section{background:#20232c;border:1px solid #2e323d;border-radius:6px;padding:14px 16px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#9ea3b3;margin:0 0 10px}
+label{display:block;margin:12px 0 4px;color:#c9ccd6;font-size:13px}
+label.ck{display:flex;gap:8px;align-items:center}
+input{width:100%;padding:8px;background:#191c24;border:1px solid #3a3f4c;border-radius:4px;color:#fff;font:inherit}
+input[type=checkbox]{width:auto}
+input:focus{outline:none;border-color:#2f9e4f}
+.row{display:flex;gap:8px;align-items:end}.row>*{flex:1}.row>.narrow{flex:0 0 110px}
+small{display:block;color:#7d8293;margin-top:3px;font-size:12px}
+button{padding:8px 14px;border:0;border-radius:4px;background:#2f9e4f;color:#fff;font:inherit;font-weight:600;cursor:pointer}
+button.sec{background:#3a3f4c}button.dang{background:#bf4045}button:disabled{opacity:.5}
+.btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:5px 18px;margin:0}dt{color:#9ea3b3}dd{margin:0;word-break:break-word}
+.warn{background:#4a3814;border:1px solid #8a6420;padding:9px 12px;border-radius:4px;display:none}
+#msg{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#2f9e4f;color:#fff;
+  padding:10px 16px;border-radius:4px;display:none;font-weight:600;z-index:5}
+progress{width:100%;margin-top:10px;display:none}
+.ok{color:#30cc5a}.bad{color:#f63538}
+#log{background:#14161c;border:1px solid #2e323d;border-radius:4px;padding:8px;height:260px;overflow:auto;
+  font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;margin:0}
+.sticky{position:sticky;bottom:0;background:#191c24;padding:10px 0;border-top:1px solid #2e323d}
+</style></head><body>
+<header><b>S&amp;P 500 Heatmap &middot; Admin</b><a href="./">&larr; Back to heatmap</a></header>
+<main>
+<div class="warn" id="defpw">The admin password is still the default (<code>admin</code>). Change it under Device below.</div>
+
+<section><h2>Status</h2><dl id="status"><dt>Loading&hellip;</dt><dd></dd></dl></section>
+
+<form id="f">
+<section><h2>Wi-Fi</h2>
+  <div class="row"><div><label for="ssid">Network name (SSID)</label>
+    <input id="ssid" name="ssid" list="nets" autocomplete="off" required></div>
+    <div style="flex:0"><button type="button" class="sec" id="scan">Scan</button></div></div>
+  <datalist id="nets"></datalist>
+  <label for="pass">Password</label>
+  <input id="pass" name="pass" type="password" placeholder="(unchanged)" autocomplete="new-password">
+  <small>2.4 GHz networks only. Leave blank to keep the current password.</small>
+</section>
+
+<section><h2>Market data</h2>
+  <label for="key">Finnhub API key</label>
+  <input id="key" name="key" autocomplete="off" placeholder="(unchanged)">
+  <small id="keycur"></small>
+  <label class="ck"><input type="checkbox" id="yahoo" name="yahoo" value="1"> Use Yahoo Finance as backup when Finnhub fails or is rate-limited</label>
+  <small>Yahoo's endpoint is unofficial and free; it can change without notice. Tiles fetched from it are marked in the tooltip.</small>
+  <label class="ck"><input type="checkbox" id="demo" name="demo" value="1"> Demo mode (simulated prices, no API calls)</label>
+  <label for="gap">Delay between API calls (ms)</label>
+  <input id="gap" name="gap" type="number" min="1000" max="60000" step="100">
+  <small>Finnhub's free plan allows 60 calls/min: keep this at 1000 ms or more (1100 recommended).
+  Polling slows automatically when the market is closed.</small>
+</section>
+
+<section><h2>Home Assistant (MQTT)</h2>
+  <label class="ck"><input type="checkbox" id="mqttOn" name="mqttOn" value="1"> Publish to MQTT with Home Assistant discovery</label>
+  <div class="row"><div><label for="mqttHost">Broker address</label>
+    <input id="mqttHost" name="mqttHost" placeholder="e.g. 192.168.0.10 or homeassistant.local"></div>
+    <div class="narrow"><label for="mqttPort">Port</label><input id="mqttPort" name="mqttPort" type="number" min="1" max="65535"></div></div>
+  <div class="row"><div><label for="mqttUser">Username</label><input id="mqttUser" name="mqttUser" autocomplete="off"></div>
+    <div><label for="mqttPass">Password</label><input id="mqttPass" name="mqttPass" type="password" placeholder="(unchanged)" autocomplete="new-password"></div></div>
+  <small>With the Mosquitto add-on, use your Home Assistant IP, port 1883 and a Home Assistant user.
+  Sensors appear under Settings &rarr; Devices &amp; services &rarr; MQTT as &ldquo;S&amp;P 500 Heatmap&rdquo;.</small>
+</section>
+
+<section><h2>Remote logging</h2>
+  <div class="row"><div><label for="sysHost">Syslog server</label>
+    <input id="sysHost" name="sysHost" placeholder="(off) e.g. 192.168.0.10"></div>
+    <div class="narrow"><label for="sysPort">UDP port</label><input id="sysPort" name="sysPort" type="number" min="1" max="65535"></div></div>
+  <small>Sends log lines (RFC 5424) to a syslog server. Leave empty to keep logs on the device only (shown below).</small>
+</section>
+
+<section><h2>Device</h2>
+  <label for="host">Hostname</label>
+  <input id="host" name="host" pattern="[a-z0-9\-]{1,31}" required>
+  <small>Reachable at http://<span id="hostprev"></span>.local/ &mdash; lowercase letters, digits and dashes.
+  Also used as the MQTT topic prefix.</small>
+  <label for="admin">New admin password</label>
+  <input id="admin" name="admin" type="password" minlength="4" placeholder="(unchanged)" autocomplete="new-password">
+  <label for="admin2">Confirm new admin password</label>
+  <input id="admin2" type="password" placeholder="(unchanged)" autocomplete="new-password">
+</section>
+<div class="sticky"><button type="submit">Save all settings &amp; restart</button></div>
+</form>
+
+<section><h2>Log</h2>
+  <pre id="log"></pre>
+  <small>Times are US Eastern (market time). Updates every 5 seconds.</small>
+</section>
+
+<section><h2>Firmware update</h2>
+  <input type="file" id="fw" accept=".bin">
+  <small>Upload a compiled <code>SP500Heatmap.ino.bin</code> (Arduino: Sketch &rarr; Export Compiled Binary,
+  with Partition Scheme &ldquo;Minimal SPIFFS&rdquo;). Settings are kept.</small>
+  <progress id="prog" max="100" value="0"></progress>
+  <div class="btns"><button type="button" id="upd">Upload firmware</button></div>
+</section>
+
+<section><h2>Maintenance</h2>
+  <div class="btns">
+    <button type="button" class="sec" id="reboot">Restart device</button>
+    <button type="button" class="dang" id="reset">Factory reset</button>
+  </div>
+  <small>Factory reset erases all settings; the device then starts its setup hotspot
+  <b>SPHeatmap-Setup</b> (password <code>heatmap-setup</code>). You can also hold the BOOT button for 5 s.</small>
+</section>
+</main>
+<div id="msg"></div>
+<script>
+const $=id=>document.getElementById(id);
+const H={'X-Admin':'1'};   // custom header: blocks cross-site form posts (CSRF)
+function toast(t,bad){const m=$('msg');m.textContent=t;m.style.background=bad?'#bf4045':'#2f9e4f';
+  m.style.display='block';clearTimeout(m._t);m._t=setTimeout(()=>m.style.display='none',4500);}
+function dur(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+  return (d?d+'d ':'')+(d||h?h+'h ':'')+m+'m';}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
+const MK={open:'<span class="ok">Open</span>',pre:'Pre-market',post:'After hours',closed:'Closed',unknown:'Unknown (clock not set)'};
+
+async function status(){
+  try{
+    const s=await (await fetch('admin/api/status',{cache:'no-store'})).json();
+    const sig=s.rssi>-60?'good':s.rssi>-72?'fair':'weak';
+    const rows=[
+      ['Mode',s.ap?'<span class="bad">Setup hotspot (Wi-Fi not connected)</span>':'<span class="ok">Connected</span>'],
+      ['Wi-Fi',s.ap?'&mdash;':esc(s.ssid)+' &middot; '+s.rssi+' dBm ('+sig+')'],
+      ['IP address',s.ip],['Hostname',esc(s.host)+'.local'],
+      ['Market',MK[s.mkt]||s.mkt],
+      ['Data',s.demo?'Demo (simulated)':'Live (Finnhub'+(s.yahoo?', Yahoo backup used '+s.yahoo+'&times;':'')+')'],
+      ['Quotes loaded',s.n+' / '+s.total+(s.capsMissing?' &middot; fetching market caps: '+s.capsMissing+' left':'')],
+      ['Last quote',s.t?new Date(s.t*1000).toLocaleString():'&mdash;'],
+      ['API calls',s.ok+' ok &middot; '+s.err+' failed'+(s.lastErr?'<br><small>Last error: '+esc(s.lastErr)+'</small>':'')],
+      ['Home Assistant',esc(s.mqtt)],
+      ['Uptime',dur(s.up)+' &middot; last restart: '+esc(s.lastRestart)],
+      ['Free memory',(s.heap/1024).toFixed(0)+' KB (lowest '+(s.minHeap/1024).toFixed(0)+' KB)'],
+      ['Firmware',esc(s.fw)]];
+    $('status').innerHTML=rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('');
+  }catch(e){$('status').innerHTML='<dt class="bad">Device not reachable</dt><dd></dd>';}
+}
+async function log(){
+  try{const l=await (await fetch('admin/api/log',{cache:'no-store'})).json(),p=$('log');
+    const atEnd=p.scrollTop+p.clientHeight>=p.scrollHeight-20;
+    p.textContent=l.join('\n');if(atEnd)p.scrollTop=p.scrollHeight;}catch(e){}
+}
+async function config(){
+  const c=await (await fetch('admin/api/config',{cache:'no-store'})).json();
+  for(const k of ['ssid','host','gap','mqttHost','mqttPort','mqttUser','sysHost','sysPort'])$(k).value=c[k];
+  for(const k of ['demo','yahoo','mqttOn'])$(k).checked=c[k];
+  $('hostprev').textContent=c.host;
+  $('keycur').textContent=c.key?'Current key: '+c.key:'No key set.';
+  $('mqttPass').placeholder=c.mqttPassSet?'(unchanged)':'(none)';
+  $('defpw').style.display=c.defaultAdmin?'block':'none';
+}
+$('host').oninput=e=>$('hostprev').textContent=e.target.value;
+
+$('scan').onclick=async()=>{
+  const b=$('scan');b.disabled=true;b.textContent='Scanning…';
+  try{const n=await (await fetch('admin/api/scan')).json();
+    $('nets').innerHTML=n.map(x=>`<option value="${esc(x.ssid)}">${x.rssi} dBm${x.open?' (open)':''}</option>`).join('');
+    toast(n.length+' networks found – click the SSID box to pick one');
+  }catch(e){toast('Scan failed',1);}
+  b.disabled=false;b.textContent='Scan';
+};
+
+function waitBack(){toast('Restarting… this page will reload');
+  let n=0;const t=setInterval(async()=>{if(++n>45){clearInterval(t);toast('Device not back – check its address',1);return;}
+    try{const r=await fetch('admin/api/status',{cache:'no-store'});if(r.ok){clearInterval(t);location.reload();}}catch(e){}},2000);}
+
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  if($('admin').value!==$('admin2').value){toast('Admin passwords do not match',1);return;}
+  const body=new URLSearchParams(new FormData($('f')));
+  for(const k of ['demo','yahoo','mqttOn'])if(!$(k).checked)body.set(k,'0');
+  const r=await fetch('admin/save',{method:'POST',headers:H,body});
+  const j=await r.json().catch(()=>({error:'bad response'}));
+  if(!r.ok||j.error){toast(j.error||('Error '+r.status),1);return;}
+  toast('Saved');setTimeout(waitBack,800);
+};
+$('reboot').onclick=async()=>{if(!confirm('Restart the device?'))return;
+  await fetch('admin/reboot',{method:'POST',headers:H});waitBack();};
+$('reset').onclick=async()=>{if(!confirm('Erase ALL settings? The device will start the SPHeatmap-Setup hotspot.'))return;
+  await fetch('admin/reset',{method:'POST',headers:H});toast('Settings erased – join the SPHeatmap-Setup Wi-Fi to configure');};
+
+$('upd').onclick=()=>{
+  const f=$('fw').files[0];if(!f){toast('Choose a .bin file first',1);return;}
+  if(!confirm('Install '+f.name+' ('+(f.size/1024).toFixed(0)+' KB) and restart?'))return;
+  const x=new XMLHttpRequest(),fd=new FormData(),p=$('prog');fd.append('firmware',f);
+  x.open('POST','admin/update');x.setRequestHeader('X-Admin','1');
+  p.style.display='block';$('upd').disabled=true;
+  x.upload.onprogress=e=>{if(e.lengthComputable)p.value=e.loaded/e.total*100;};
+  x.onload=()=>{if(x.status==200&&x.responseText==='OK'){toast('Firmware installed');waitBack();}
+    else{toast('Update failed: '+x.responseText,1);$('upd').disabled=false;}};
+  x.onerror=()=>{toast('Upload failed',1);$('upd').disabled=false;};
+  x.send(fd);
+};
+config();status();log();setInterval(()=>{status();log();},5000);
+</script></body></html>

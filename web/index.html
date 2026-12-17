@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#191c24">
+<title>S&amp;P 500 Heatmap</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#191c24;color:#dfe1e8;overflow:hidden;
+  font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+#bar{height:36px;display:flex;align-items:center;gap:12px;padding:0 10px;font-size:13px;color:#9ea3b3;white-space:nowrap}
+#bar b{color:#fff;font-size:15px}
+.pill{padding:2px 7px;border-radius:3px;font-weight:600;font-size:12px}
+.up{color:#30cc5a}.dn{color:#f63538}
+#crumb span{cursor:pointer;color:#dfe1e8}#crumb span:hover{text-decoration:underline}
+#st{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#q{margin-left:auto;width:150px;padding:4px 8px;background:#20232c;border:1px solid #3a3f4c;border-radius:4px;color:#fff;font:inherit}
+#q:focus{outline:none;border-color:#2f9e4f}
+#legend{display:flex}
+#legend span{width:38px;text-align:center;font-size:11px;padding:3px 0;color:#fff;font-weight:600}
+.ib{background:none;border:0;color:#9ea3b3;font-size:17px;cursor:pointer;padding:0 2px;text-decoration:none}
+.ib:hover{color:#fff}
+#map{position:absolute;left:3px;right:3px;top:36px;bottom:3px}
+.ih{position:absolute;height:15px;font-size:11px;line-height:15px;padding:0 4px;color:#c9ccd6;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:zoom-in}
+.ih:hover{color:#fff}
+.t{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  overflow:hidden;color:#fff;font-weight:700;line-height:1.08;text-shadow:0 1px 1px rgba(0,0,0,.3);cursor:zoom-in}
+.zi .t{cursor:default}
+.t i{font-style:normal;font-weight:600}
+.t:hover{outline:2px solid #fff;z-index:2}
+.t.st{background-image:repeating-linear-gradient(135deg,rgba(0,0,0,.28) 0 3px,transparent 3px 7px)}
+.t.hl{outline:3px solid #fff;z-index:3;animation:pulse 1.2s ease-in-out infinite alternate}
+.t.dim{opacity:.25}
+@keyframes pulse{to{outline-color:#ffd54a}}
+#tip{position:fixed;pointer-events:none;background:#262931;border:1px solid #4a4e5c;border-radius:4px;
+  padding:8px 10px;font-size:12px;line-height:1.5;display:none;z-index:9;white-space:nowrap}
+#tip b{font-size:14px}#tip .m{color:#9ea3b3}
+body.tv #q,body.tv .ib{display:none}
+@media (max-width:1100px){#legend{display:none}}
+@media (max-width:760px){#breadth,#st{display:none}#q{width:100px}}
+</style></head><body>
+<div id="bar">
+  <b>S&amp;P 500</b>
+  <span id="spy"></span>
+  <span id="mkt" class="pill"></span>
+  <span id="breadth"></span>
+  <span id="crumb"></span>
+  <span id="st">loading&hellip;</span>
+  <input id="q" placeholder="Find ticker or company" autocomplete="off" spellcheck="false">
+  <div id="legend"></div>
+  <button class="ib" id="fs" title="Full screen (F)">&#x26F6;</button>
+  <a class="ib" href="admin" title="Settings">&#9881;</a>
+</div>
+<div id="map"></div><div id="tip"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const pct=c=>(c>0?'+':'')+c.toFixed(2)+'%';
+const COLS=['#f63538','#bf4045','#8b444e','#414554','#35764e','#2f9e4f','#30cc5a']
+  .map(h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)));
+function col(v){
+  if(v==null||isNaN(v))return 'rgb(65,69,84)';
+  v=Math.max(-3,Math.min(3,v));
+  const i=Math.min(5,Math.floor(v+3)),f=v+3-i,a=COLS[i],b=COLS[i+1];
+  return 'rgb('+a.map((c,k)=>Math.round(c+(b[k]-c)*f)).join(',')+')';
+}
+$('legend').innerHTML=[-3,-2,-1,0,1,2,3].map(s=>`<span style="background:${col(s)}">${s>0?'+':''}${s}%</span>`).join('');
+if(new URLSearchParams(location.search).has('tv'))document.body.classList.add('tv');
+if(!document.fullscreenEnabled)$('fs').style.display='none';
+
+// ---- squarified treemap (Bruls et al.) ----
+function worst(row,sum,side){
+  let mx=0,mn=Infinity;for(const r of row){if(r.a>mx)mx=r.a;if(r.a<mn)mn=r.a;}
+  const s2=side*side,q=sum*sum;return Math.max(s2*mx/q,q/(s2*mn));
+}
+function squarify(items,x,y,w,h,out){
+  const tot=items.reduce((s,i)=>s+i.v,0);
+  if(!items.length||w<=0||h<=0||tot<=0)return;
+  const k=w*h/tot;let rest=items.map(it=>({it,a:it.v*k}));
+  while(rest.length){
+    const side=Math.min(w,h);let n=1,sum=rest[0].a,best=worst([rest[0]],sum,side);
+    while(n<rest.length){
+      const s2=sum+rest[n].a,wr=worst(rest.slice(0,n+1),s2,side);
+      if(wr>best)break;sum=s2;best=wr;n++;
+    }
+    const row=rest.slice(0,n);rest=rest.slice(n);
+    if(w>=h){const cw=sum/h;let cy=y;for(const r of row){const rh=r.a/cw;out.push({it:r.it,x,y:cy,w:cw,h:rh});cy+=rh;}x+=cw;w-=cw;}
+    else{const rh=sum/w;let cx=x;for(const r of row){const rw=r.a/rh;out.push({it:r.it,x:cx,y,w:rw,h:rh});cx+=rw;}y+=rh;h-=rh;}
+  }
+}
+
+let M=null,D=null,zoom={sec:-1,ind:-1},query='';
+const EST_CAP=10; // tile size for stocks whose market cap is still being fetched
+
+function matches(r,i){
+  if(!query)return false;
+  if(r[0].startsWith(query))return true;
+  return query.length>=3&&M.names[i]&&M.names[i].toUpperCase().includes(query);
+}
+
+function tile(t,anyHit){
+  const s=t.it,L=Math.round(t.x),T=Math.round(t.y),
+        w=Math.round(t.x+t.w)-L-1,h=Math.round(t.y+t.h)-T-1;
+  if(w<1||h<1)return '';
+  const c=s.chg,txt=c==null?'…':pct(c);
+  const wb=w/(s.sym.length*0.68+0.5);
+  let fs=Math.min(wb,h/2.3,90),inner='';
+  if(fs>=8){
+    const cf=Math.min(fs*0.58,w/(txt.length*0.62+0.4));
+    inner=esc(s.sym)+(cf>=6?`<i style="font-size:${cf.toFixed(1)}px">${txt}</i>`:'');
+  }else{
+    fs=Math.min(wb,h/1.25,90);
+    if(fs>=6)inner=esc(s.sym);
+  }
+  const cls='t'+(s.fl&4?' st':'')+(anyHit?(s.hit?' hl':' dim'):'');
+  return `<div class="${cls}" data-i="${s.i}" style="left:${L}px;top:${T}px;width:${w}px;height:${h}px;`+
+         `background:${col(c)};font-size:${fs.toFixed(1)}px">${inner}</div>`;
+}
+
+function draw(){
+  if(!M||!D)return;
+  const m=$('map'),W=m.clientWidth,H=m.clientHeight,sec=new Map();
+  let anyHit=false;
+  D.s.forEach((r,i)=>{
+    const [sym,ind,cap,px,chg,age,fl]=r,sn=M.ind[ind][1];
+    if(zoom.sec>=0&&sn!==zoom.sec)return;
+    if(zoom.ind>=0&&ind!==zoom.ind)return;
+    const v=cap>0?cap:EST_CAP,hit=matches(r,i);if(hit)anyHit=true;
+    let S=sec.get(sn);if(!S){S={v:0,inds:new Map()};sec.set(sn,S);}
+    let I=S.inds.get(ind);if(!I){I={id:ind,v:0,st:[]};S.inds.set(ind,I);}
+    I.st.push({i,sym,v,chg,fl,hit});I.v+=v;S.v+=v;
+  });
+  const so=[];
+  squarify([...sec.values()].sort((a,b)=>b.v-a.v),0,0,W,H,so);
+  let html='';
+  for(const s of so){
+    const io=[];
+    squarify([...s.it.inds.values()].sort((a,b)=>b.v-a.v),s.x+1,s.y+1,s.w-2,s.h-2,io);  // sector gap
+    for(const r of io){
+      let x=r.x,y=r.y,w=r.w-1,h=r.h-1;                                                   // industry gap
+      if(w>55&&h>48){
+        html+=`<div class="ih" data-n="${r.it.id}" style="left:${Math.round(x)}px;top:${Math.round(y)}px;width:${Math.round(w)}px">${esc(M.ind[r.it.id][0])}</div>`;
+        y+=15;h-=15;
+      }
+      const to=[];
+      squarify(r.it.st.sort((a,b)=>b.v-a.v),x,y,w,h,to);
+      for(const t of to)html+=tile(t,anyHit);
+    }
+  }
+  m.innerHTML=html;
+  m.classList.toggle('zi',zoom.ind>=0);
+  // breadcrumb
+  let cr='';
+  if(zoom.sec>=0){
+    cr=`<span data-z="all">All</span> &rsaquo; `+(zoom.ind>=0?`<span data-z="sec">${esc(M.sec[zoom.sec])}</span> &rsaquo; ${esc(M.ind[zoom.ind][0])}`:esc(M.sec[zoom.sec]));
+  }
+  $('crumb').innerHTML=cr;
+}
+
+function header(){
+  // SPY / index change
+  if(D.spy){const c=D.spy[1];$('spy').innerHTML=`SPY ${D.spy[0].toFixed(2)} <b class="${c>=0?'up':'dn'}" style="font-size:13px">${pct(c)}</b>`;}
+  else $('spy').textContent='';
+  // market status
+  const MK={open:['Market open','#2f9e4f'],pre:['Pre-market','#8a6420'],post:['After hours','#8a6420'],closed:['Market closed','#414554'],unknown:['','transparent']};
+  const mk=MK[D.mkt]||MK.unknown;$('mkt').textContent=mk[0];$('mkt').style.background=mk[1];
+  // breadth + cap-weighted average
+  let adv=0,dec=0,ws=0,w=0;
+  for(const r of D.s){if(r[4]==null)continue;if(r[4]>0)adv++;else if(r[4]<0)dec++;const v=r[2]>0?r[2]:0;ws+=r[4]*v;w+=v;}
+  const avg=w?ws/w:0;
+  $('breadth').innerHTML=`<span class="up">&#9650;${adv}</span> <span class="dn">&#9660;${dec}</span>`;
+  $('breadth').title=`Advancing ${adv}, declining ${dec}. Market-cap weighted average: ${pct(avg)}`;
+  // status
+  const stale=D.s.filter(r=>r[6]&4).length;
+  const when=D.t?new Date(D.t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'waiting for data';
+  $('st').textContent=(D.demo?'DEMO DATA · ':'')+(D.n<D.s.length?`${D.n}/${D.s.length} loaded · `:'')+
+    `updated ${when}`+(stale?` · ${stale} stale`:'');
+}
+
+async function loadMeta(){M=await (await fetch('meta.json',{cache:'no-cache'})).json();}
+async function load(){
+  try{
+    const d=await (await fetch('data.json',{cache:'no-store'})).json();
+    if(!M||M.sig!==d.sig)await loadMeta();
+    D=d;header();draw();
+  }catch(e){$('st').textContent='connection lost – retrying…';}
+}
+load();setInterval(load,15000);
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(draw,150);});
+
+// ---- zoom: click a tile/header to zoom into its sector, then its industry; Esc goes back ----
+$('map').addEventListener('click',e=>{
+  const el=e.target.closest('.t,.ih');if(!el||!D)return;
+  const ind=el.dataset.n!=null?+el.dataset.n:D.s[+el.dataset.i][1],sec=M.ind[ind][1];
+  if(zoom.sec<0)zoom.sec=sec;else if(zoom.ind<0)zoom.ind=ind;else return;
+  tip.style.display='none';draw();
+});
+$('crumb').addEventListener('click',e=>{
+  const z=e.target.dataset.z;if(!z)return;
+  if(z==='all')zoom={sec:-1,ind:-1};else zoom.ind=-1;draw();
+});
+function zoomOut(){if(zoom.ind>=0)zoom.ind=-1;else zoom.sec=-1;draw();}
+
+// ---- search ----
+$('q').addEventListener('input',e=>{query=e.target.value.trim().toUpperCase();draw();});
+$('q').addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.target.value='';query='';draw();e.target.blur();}
+  if(e.key==='Enter'&&D){  // zoom to the sector of the first match
+    const i=D.s.findIndex((r,i)=>matches(r,i));
+    if(i>=0){zoom={sec:M.ind[D.s[i][1]][1],ind:-1};draw();}
+  }
+});
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT')return;
+  if(e.key==='Escape')zoomOut();
+  if(e.key==='/'){e.preventDefault();$('q').focus();}
+  if(e.key==='f'||e.key==='F')toggleFs();
+});
+
+// ---- full screen ----
+function toggleFs(){if(!document.fullscreenEnabled)return;
+  document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();}
+$('fs').onclick=toggleFs;
+
+// ---- tooltip ----
+const tip=$('tip');
+function ago(s){if(s<0)return '';if(s<60)return 'just now';if(s<3600)return Math.round(s/60)+' min ago';
+  if(s<86400)return Math.round(s/3600)+' h ago';return Math.round(s/86400)+' d ago';}
+$('map').addEventListener('mousemove',e=>{
+  const el=e.target.closest('.t');if(!el||!D){tip.style.display='none';return;}
+  const i=+el.dataset.i,r=D.s[i],c=r[4],ind=M.ind[r[1]];
+  const cap=r[2]<=0?'estimating…':r[2]>=1000?'$'+(r[2]/1000).toFixed(2)+'T':'$'+r[2].toFixed(r[2]<10?1:0)+'B';
+  tip.innerHTML=`<b>${esc(r[0])}</b> &middot; ${esc(M.names[i]||'')}<br><span class="m">${esc(M.sec[ind[1]])} &rsaquo; ${esc(ind[0])}</span>`+
+    `<br>Price: ${r[3]>0?'$'+r[3].toFixed(2):'&mdash;'}`+
+    `<br>Change: <span class="${c==null?'':c>=0?'up':'dn'}">${c==null?'&mdash;':pct(c)}</span>`+
+    `<br>Market cap: ${cap}`+
+    (r[5]>=0?`<br><span class="m">Updated ${ago(r[5])}${r[6]&2?' (Yahoo backup)':''}${r[6]&4?' &middot; <span class="dn">stale</span>':''}</span>`:'');
+  tip.style.display='block';
+  const tw=tip.offsetWidth,th=tip.offsetHeight;
+  tip.style.left=Math.min(e.clientX+14,innerWidth-tw-4)+'px';
+  tip.style.top=Math.min(e.clientY+14,innerHeight-th-4)+'px';
+});
+$('map').addEventListener('mouseleave',()=>tip.style.display='none');
+</script></body></html>
