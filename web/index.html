@@ -186,7 +186,8 @@ async function load(){
   }catch(e){$('st').textContent='connection lost – retrying…';}
 }
 load();setInterval(load,15000);
-let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(draw,150);});
+// Redraw whenever the map area changes size (window resize, full screen, browser zoom, kiosk).
+let rz;new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(draw,120);}).observe($('map'));
 
 // ---- zoom: click a tile/header to zoom into its sector, then its industry; Esc goes back ----
 $('map').addEventListener('click',e=>{

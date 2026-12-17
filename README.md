@@ -3,6 +3,8 @@
 A live, finviz-style market heatmap of all S&P 500 stocks, served from an ESP32-C3.
 Tiles are sized by market cap, grouped by sector and industry, and coloured by today's % change.
 
+![S&P 500 heatmap served by the ESP32-C3](docs/heatmap.png)
+
 - **Heatmap:** `http://spheatmap.local/` (or the device IP)
 - **Admin:** `http://spheatmap.local/admin` (user `admin`)
 
